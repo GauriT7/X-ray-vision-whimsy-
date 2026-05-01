@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
+  <title>✨ X-Ray Hand Tracker ✨</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --neon-cyan: #00f5ff;
+      --neon-pink: #ff2d78;
+      --neon-yellow: #ffe600;
+      --neon-green: #39ff14;
+      --neon-purple: #bf5fff;
+      --bg: #0a0a1a;
+      --panel-bg: rgba(255,255,255,0.04);
+      --panel-border: rgba(255,255,255,0.12);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: #fff;
+      font-family: 'Nunito', sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ─── Starfield ─── */
+    #stars {
+      position: fixed; inset: 0; z-index: 0; pointer-events: none;
+      overflow: hidden;
+    }
+    .star {
+      position: absolute;
+      border-radius: 50%;
+      background: #fff;
+      animation: twinkle linear infinite;
+    }
+    @keyframes twinkle {
+      0%,100% { opacity: 0.1; transform: scale(0.8); }
+      50%      { opacity: 0.9; transform: scale(1.2); }
+    }
+
+    /* ─── Header ─── */
+    header {
+      position: relative; z-index: 10;
+      text-align: center;
+      padding: 2rem 1rem 0.5rem;
+    }
+    header h1 {
+      font-family: 'Fredoka One', cursive;
+      font-size: clamp(2rem, 5vw, 3.5rem);
+      letter-spacing: 0.02em;
+      background: linear-gradient(135deg, var(--neon-cyan), var(--neon-pink), var(--neon-yellow));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 0 18px rgba(0,245,255,0.5));
+      animation: hueShift 6s linear infinite;
+    }
+    @keyframes hueShift {
+      0%   { filter: drop-shadow(0 0 18px rgba(0,245,255,0.5)) hue-rotate(0deg); }
+      100% { filter: drop-shadow(0 0 18px rgba(255,45,120,0.5)) hue-rotate(360deg); }
+    }
+    header p {
+      font-size: 0.95rem;
+      color: rgba(255,255,255,0.55);
+      margin-top: 0.4rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    /* ─── Main layout ─── */
+    main {
+      position: relative; z-index: 5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.2rem;
+      padding: 1rem 1rem 2rem;
+    }
+
+    /* ─── Pill badges ─── */
+    .badge-row {
+      display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center;
+    }
+    .badge {
+      padding: 0.28rem 0.85rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      border: 1.5px solid;
+    }
+    .badge-cyan   { color: var(--neon-cyan);   border-color: var(--neon-cyan);   background: rgba(0,245,255,0.08); }
+    .badge-pink   { color: var(--neon-pink);   border-color: var(--neon-pink);   background: rgba(255,45,120,0.08); }
+    .badge-yellow { color: var(--neon-yellow); border-color: var(--neon-yellow); background: rgba(255,230,0,0.08); }
+
+    /* ─── Camera box ─── */
+    #cam-wrapper {
+      position: relative;
+      width: 100%;
+      max-width: 820px;
+      aspect-ratio: 16/9;
+      border-radius: 20px;
+      overflow: hidden;
+      border: 2px solid rgba(0,245,255,0.25);
+      box-shadow:
+        0 0 0 1px rgba(0,245,255,0.08),
+        0 0 40px rgba(0,245,255,0.15),
+        0 0 80px rgba(255,45,120,0.08);
+    }
+    /* rainbow corner accents */
+    #cam-wrapper::before, #cam-wrapper::after {
+      content: '';
+      position: absolute;
+      width: 40px; height: 40px;
+      border: 3px solid var(--neon-cyan);
+      z-index: 30; pointer-events: none;
+    }
+    #cam-wrapper::before { top: 0; left: 0; border-right: none; border-bottom: none; border-radius: 18px 0 0 0; }
+    #cam-wrapper::after  { bottom: 0; right: 0; border-left: none; border-top: none; border-radius: 0 0 18px 0; }
+
+    video#feed {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      opacity: 0;
+    }
+    canvas#effect-canvas {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%;
+      z-index: 10; pointer-events: none;
+    }
+    canvas#landmark-canvas {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%;
+      z-index: 20; pointer-events: none;
+    }
+    #svg-overlay {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%;
+      z-index: 25; pointer-events: none;
+      overflow: visible;
+    }
+
+    /* Loading overlay */
+    #loading-overlay {
+      position: absolute; inset: 0;
+      z-index: 40;
+      background: rgba(10,10,26,0.92);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 1rem;
+      border-radius: 18px;
+      backdrop-filter: blur(8px);
+    }
+    .loading-spinner {
+      width: 52px; height: 52px;
+      border: 3px solid rgba(0,245,255,0.15);
+      border-top-color: var(--neon-cyan);
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #loading-overlay p {
+      font-family: 'Fredoka One', cursive;
+      font-size: 1.25rem;
+      color: var(--neon-cyan);
+      text-shadow: 0 0 12px var(--neon-cyan);
+    }
+    #loading-overlay small {
+      color: rgba(255,255,255,0.4);
+      font-size: 0.8rem;
+      text-align: center;
+    }
+
+    /* Mode badge floating inside cam */
+    #mode-badge {
+      position: absolute;
+      top: 12px; left: 12px;
+      z-index: 35;
+      padding: 0.3rem 0.9rem;
+      border-radius: 999px;
+      font-family: 'Fredoka One', cursive;
+      font-size: 0.9rem;
+      letter-spacing: 0.05em;
+      transition: all 0.4s ease;
+      pointer-events: none;
+    }
+    #mode-badge.particle {
+      background: rgba(191,95,255,0.2);
+      border: 1.5px solid var(--neon-purple);
+      color: var(--neon-purple);
+      box-shadow: 0 0 12px rgba(191,95,255,0.4);
+    }
+    #mode-badge.xray {
+      background: rgba(0,245,255,0.2);
+      border: 1.5px solid var(--neon-cyan);
+      color: var(--neon-cyan);
+      box-shadow: 0 0 12px rgba(0,245,255,0.4);
+    }
+
+    /* FPS counter */
+    #fps-badge {
+      position: absolute;
+      top: 12px; right: 12px;
+      z-index: 35;
+      padding: 0.28rem 0.7rem;
+      border-radius: 999px;
+      font-size: 0.72rem; font-weight: 800;
+      color: var(--neon-green);
+      background: rgba(57,255,20,0.08);
+      border: 1.5px solid rgba(57,255,20,0.35);
+      font-family: 'Courier New', monospace;
+      pointer-events: none;
+    }
+
+    /* ─── Instruction cards ─── */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 0.9rem;
+      width: 100%;
+      max-width: 820px;
+    }
+    .card {
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      padding: 1rem 1.1rem;
+      display: flex; flex-direction: column; gap: 0.4rem;
+      position: relative; overflow: hidden;
+      transition: transform 0.2s ease, border-color 0.3s ease;
+    }
+    .card:hover {
+      transform: translateY(-3px);
+      border-color: rgba(0,245,255,0.35);
+    }
+    .card::before {
+      content: '';
+      position: absolute; top: 0; left: 0; right: 0; height: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent, var(--neon-cyan)), transparent);
+    }
+    .card-icon { font-size: 1.6rem; line-height: 1; }
+    .card-title {
+      font-family: 'Fredoka One', cursive;
+      font-size: 1rem;
+      color: var(--accent, var(--neon-cyan));
+    }
+    .card-desc { font-size: 0.8rem; color: rgba(255,255,255,0.55); line-height: 1.45; }
+
+    /* ─── Footer ─── */
+    footer {
+      position: relative; z-index: 5;
+      text-align: center;
+      padding: 1.5rem 1rem;
+      font-size: 0.78rem;
+      color: rgba(255,255,255,0.25);
+    }
+    footer a { color: var(--neon-cyan); text-decoration: none; }
+  </style>
+</head>
+<body>
+
+<!-- Stars -->
+<div id="stars"></div>
+
+<header>
+  <h1>✨ X-Ray Hand Tracker ✨</h1>
+  <p>See your skeleton · Strike a pose · Feel like a wizard</p>
+</header>
+
+<main>
+  <div class="badge-row">
+    <span class="badge badge-cyan">🖐 MediaPipe AI</span>
+    <span class="badge badge-pink">🎨 GLSL Shaders</span>
+    <span class="badge badge-yellow">⚡ 60fps WebGL</span>
+  </div>
+
+  <!-- Camera viewport -->
+  <div id="cam-wrapper">
+    <video id="feed" autoplay playsinline muted></video>
+    <canvas id="effect-canvas"></canvas>
+    <canvas id="landmark-canvas"></canvas>
+    <svg id="svg-overlay" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="mode-badge" class="particle">🌀 Particle Mode</div>
+    <div id="fps-badge">-- fps</div>
+
+    <div id="loading-overlay">
+      <div class="loading-spinner"></div>
+      <p>Summoning hand spirits…</p>
+      <small>Loading AI models & camera<br/>May take a moment ✨</small>
+    </div>
+  </div>
+
+  <!-- Instruction cards -->
+  <div class="cards">
+    <div class="card" style="--accent: var(--neon-purple)">
+      <div class="card-icon">🙌</div>
+      <div class="card-title">Show Both Hands</div>
+      <div class="card-desc">Hold both hands up to the camera to activate the magic window effect.</div>
+    </div>
+    <div class="card" style="--accent: var(--neon-pink)">
+      <div class="card-icon">🤏</div>
+      <div class="card-title">Pinch to X-Ray</div>
+      <div class="card-desc">Pinch both hands at the same time to switch into spooky X-ray skeleton mode.</div>
+    </div>
+    <div class="card" style="--accent: var(--neon-cyan)">
+      <div class="card-icon">🎛️</div>
+      <div class="card-title">Move to Warp</div>
+      <div class="card-desc">Spread or squeeze your hands to reshape and move the effect window around.</div>
+    </div>
+    <div class="card" style="--accent: var(--neon-yellow)">
+      <div class="card-icon">💡</div>
+      <div class="card-title">Tip: Good Lighting</div>
+      <div class="card-desc">Works best in a well-lit room. Dark corners make the AI gremlins confused.</div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  Built with ❤️ · <a href="https://developers.google.com/mediapipe" target="_blank">MediaPipe</a> + <a href="https://threejs.org" target="_blank">Three.js</a> · No data leaves your device 🔒
+</footer>
+
+<!-- Three.js and MediaPipe via CDN -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script type="module">
+// ─── Starfield ───────────────────────────────────────────────────
+const starsEl = document.getElementById('stars');
+for (let i = 0; i < 120; i++) {
+  const s = document.createElement('div');
+  s.className = 'star';
+  const size = Math.random() * 2.5 + 0.5;
+  s.style.cssText = `
+    width:${size}px; height:${size}px;
+    left:${Math.random()*100}%;
+    top:${Math.random()*100}%;
+    animation-duration:${2+Math.random()*5}s;
+    animation-delay:${Math.random()*5}s;
+    opacity:${Math.random()*0.6+0.1};
+  `;
+  starsEl.appendChild(s);
+}
+
+// ─── DOM refs ────────────────────────────────────────────────────
+const video       = document.getElementById('feed');
+const effectCanvas= document.getElementById('effect-canvas');
+const lmCanvas    = document.getElementById('landmark-canvas');
+const svgOverlay  = document.getElementById('svg-overlay');
+const loadingEl   = document.getElementById('loading-overlay');
+const modeBadge   = document.getElementById('mode-badge');
+const fpsBadge    = document.getElementById('fps-badge');
+const camWrapper  = document.getElementById('cam-wrapper');
+
+// ─── Shaders ─────────────────────────────────────────────────────
+const vertexShader = `
+  varying vec2 vUv;
+  void main(){
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0);
+  }
+`;
+
+const fragmentShader = `
+  uniform sampler2D tDiffuse;
+  uniform vec2 resolution;
+  uniform float time;
+  uniform float uMode; // 0=particle 1=xray
+  varying vec2 vUv;
+
+  float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+
+  void main(){
+    vec2 uv = vUv;
+    vec4 tex = texture2D(tDiffuse, uv);
+    float brightness = dot(tex.rgb, vec3(0.299,0.587,0.114));
+
+    // ── PARTICLE MODE ──────────────────────────────────────
+    // Animated contour bands
+    float bands = fract(brightness * 8.0 - time * 0.5);
+    float contour = smoothstep(0.0, 0.08, bands) * smoothstep(0.3, 0.22, bands);
+    vec3 contourCol = vec3(0.05, 0.3, 0.9) * contour * 1.5;
+
+    // Particle grid 90x90
+    vec2 grid = floor(uv * 90.0);
+    vec2 cell = fract(uv * 90.0);
+    vec2 center = grid / 90.0 + 0.5/90.0;
+    vec4 sample = texture2D(tDiffuse, center);
+    float cellBright = dot(sample.rgb, vec3(0.299,0.587,0.114));
+
+    // Edge detect
+    vec4 ns = texture2D(tDiffuse, center + vec2(0.0, 1.0/90.0));
+    vec4 ne = texture2D(tDiffuse, center + vec2(1.0/90.0, 0.0));
+    float edgeV = abs(cellBright - dot(ns.rgb, vec3(0.299,0.587,0.114)));
+    float edgeH = abs(cellBright - dot(ne.rgb, vec3(0.299,0.587,0.114)));
+    float edge   = clamp((edgeV + edgeH) * 6.0, 0.0, 1.0);
+
+    // Particle square + twinkle
+    float squareMask = step(0.2, cell.x) * step(cell.x, 0.8) *
+                       step(0.2, cell.y) * step(cell.y, 0.8);
+    float strobeFreq = 3.0;
+    float strobe = step(0.5, fract(time * strobeFreq + hash(grid)));
+    float particleOn = squareMask * (cellBright + edge) * strobe;
+
+    // Color cycling: magenta → yellow → white
+    float cycle = fract(time * 15.0 / 360.0 * 3.0 + hash(grid));
+    vec3 col1 = vec3(1.0, 0.2, 0.6);
+    vec3 col2 = vec3(1.0, 0.9, 0.2);
+    vec3 col3 = vec3(1.0, 1.0, 1.0);
+    vec3 partCol = cycle < 0.333 ? mix(col1,col2,cycle*3.0)
+                 : cycle < 0.666 ? mix(col2,col3,(cycle-0.333)*3.0)
+                                 : mix(col3,col1,(cycle-0.666)*3.0);
+
+    vec3 glow = vec3(0.1, 0.3, 0.9) * smoothstep(0.2,0.8,brightness) * 0.6;
+    vec3 particleFinal = contourCol + partCol * particleOn + glow;
+
+    // ── X-RAY MODE ──────────────────────────────────────────
+    vec3 baseBlue = vec3(0.02, 0.08, 0.35);
+    vec3 darkBlue = vec3(0.0,  0.03, 0.12);
+    float faceMask = smoothstep(0.3,0.65,brightness);
+    vec3 volColor = mix(baseBlue, darkBlue, faceMask);
+
+    // Sobel edge
+    float off = 1.0;
+    float tl = dot(texture2D(tDiffuse, uv+vec2(-off,-off)/resolution).rgb, vec3(0.299,0.587,0.114));
+    float tr = dot(texture2D(tDiffuse, uv+vec2( off,-off)/resolution).rgb, vec3(0.299,0.587,0.114));
+    float bl = dot(texture2D(tDiffuse, uv+vec2(-off, off)/resolution).rgb, vec3(0.299,0.587,0.114));
+    float br = dot(texture2D(tDiffuse, uv+vec2( off, off)/resolution).rgb, vec3(0.299,0.587,0.114));
+    float ex  = (tr+2.0*dot(texture2D(tDiffuse,uv+vec2(off,0)/resolution).rgb,vec3(0.299,0.587,0.114))+br)
+               -(tl+2.0*dot(texture2D(tDiffuse,uv+vec2(-off,0)/resolution).rgb,vec3(0.299,0.587,0.114))+bl);
+    float ey  = (bl+2.0*dot(texture2D(tDiffuse,uv+vec2(0,off)/resolution).rgb,vec3(0.299,0.587,0.114))+br)
+               -(tl+2.0*dot(texture2D(tDiffuse,uv+vec2(0,-off)/resolution).rgb,vec3(0.299,0.587,0.114))+tr);
+    float edgeMag = sqrt(ex*ex+ey*ey);
+    vec3 cyanEdge = vec3(0.0,0.9,1.0) * edgeMag * 2.0;
+
+    // Grain & scanlines
+    float grain = hash(uv + vec2(time*100.0,0.0))*0.1 - 0.05;
+    float scan  = sin(uv.y * resolution.y * 2.0)*0.05;
+    vec3 xrayFinal = volColor + cyanEdge + grain - scan;
+
+    // ── BLEND ───────────────────────────────────────────────
+    vec3 final = mix(particleFinal, xrayFinal, uMode);
+    gl_FragColor = vec4(final, 0.95);
+  }
+`;
+
+// ─── Three.js setup ──────────────────────────────────────────────
+const renderer = new THREE.WebGLRenderer({ canvas: effectCanvas, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+const scene  = new THREE.Scene();
+const camera = new THREE.OrthographicCamera(-1,1,1,-1,0.1,10);
+camera.position.z = 1;
+
+const geometry = new THREE.PlaneGeometry(2, 2, 32, 32);
+const posAttr  = geometry.attributes.position;
+const uvAttr   = geometry.attributes.uv;
+const origPos  = new Float32Array(posAttr.array);
+const origUV   = new Float32Array(uvAttr.array);
+
+const uniforms = {
+  tDiffuse:   { value: null },
+  resolution: { value: new THREE.Vector2(1280, 720) },
+  time:       { value: 0 },
+  uMode:      { value: 0.0 },
+};
+
+const shaderMat = new THREE.ShaderMaterial({
+  uniforms, vertexShader, fragmentShader, transparent: true, side: THREE.DoubleSide
+});
+
+const mesh = new THREE.Mesh(geometry, shaderMat);
+scene.add(mesh);
+
+function resizeRenderer() {
+  const w = camWrapper.clientWidth;
+  const h = camWrapper.clientHeight;
+  renderer.setSize(w, h, false);
+  effectCanvas.width  = w;
+  effectCanvas.height = h;
+  lmCanvas.width  = w;
+  lmCanvas.height = h;
+}
+resizeRenderer();
+new ResizeObserver(resizeRenderer).observe(camWrapper);
+
+// ─── State ───────────────────────────────────────────────────────
+let videoTexture = null;
+let effectMode   = 'particle'; // 'particle' | 'xray'
+let corners      = [];         // 4 {x,y} normalised points
+let handLandmarker = null;
+let lastVideoTime  = -1;
+let rafId = null;
+let fpsFrames = 0, fpsLast = performance.now();
+const clock = new THREE.Clock();
+
+// ─── Deform geometry to quad ─────────────────────────────────────
+function deformToQuad(pts) {
+  if (pts.length < 4) return;
+  // pts: [tl, tr, bl, br]  all in normalised [0,1] → Three.js [-1,1]
+  const toGL = p => ({ x: p.x*2-1, y: -(p.y*2-1) });
+  const [tl,tr,bl,br] = pts.map(toGL);
+  const cols = 33, rows = 33;
+  const arr = posAttr.array;
+  const uvs = uvAttr.array;
+  let vi = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const u = c / (cols-1), v = r / (rows-1);
+      const tx = (1-u)*((1-v)*tl.x + v*bl.x) + u*((1-v)*tr.x + v*br.x);
+      const ty = (1-u)*((1-v)*tl.y + v*bl.y) + u*((1-v)*tr.y + v*br.y);
+      const su = (1-u)*((1-v)*0 + v*0)        + u*((1-v)*1   + v*1);
+      const sv = (1-u)*((1-v)*1 + v*0)        + u*((1-v)*1   + v*0);
+      arr[vi*3]   = tx;
+      arr[vi*3+1] = ty;
+      arr[vi*3+2] = 0;
+      uvs[vi*2]   = su;
+      uvs[vi*2+1] = sv;
+      vi++;
+    }
+  }
+  posAttr.needsUpdate = true;
+  uvAttr.needsUpdate  = true;
+}
+
+function resetGeometry() {
+  posAttr.array.set(origPos);
+  uvAttr.array.set(origUV);
+  posAttr.needsUpdate = true;
+  uvAttr.needsUpdate  = true;
+}
+
+// ─── Draw landmarks ──────────────────────────────────────────────
+const CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],
+  [0,17]
+];
+
+function drawLandmarks(landmarks) {
+  const ctx = lmCanvas.getContext('2d');
+  ctx.clearRect(0,0,lmCanvas.width,lmCanvas.height);
+  if (!landmarks) return;
+
+  const W = lmCanvas.width, H = lmCanvas.height;
+  for (const hand of landmarks) {
+    ctx.strokeStyle = 'rgba(0,245,255,0.55)';
+    ctx.lineWidth   = 1.5;
+    ctx.shadowBlur  = 6;
+    ctx.shadowColor = 'rgba(0,245,255,0.8)';
+    for (const [a,b] of CONNECTIONS) {
+      ctx.beginPath();
+      ctx.moveTo((1-hand[a].x)*W, hand[a].y*H);
+      ctx.lineTo((1-hand[b].x)*W, hand[b].y*H);
+      ctx.stroke();
+    }
+    for (const pt of hand) {
+      ctx.beginPath();
+      ctx.arc((1-pt.x)*W, pt.y*H, 2.5, 0, Math.PI*2);
+      ctx.fillStyle = 'rgba(255,45,120,0.9)';
+      ctx.shadowColor = 'rgba(255,45,120,1)';
+      ctx.fill();
+    }
+  }
+}
+
+// ─── Draw SVG quad border ─────────────────────────────────────────
+function drawQuad(pts) {
+  svgOverlay.innerHTML = '';
+  if (pts.length < 4) return;
+  const W = camWrapper.clientWidth, H = camWrapper.clientHeight;
+  const [tl,tr,bl,br] = pts.map(p=>({ x:(1-p.x)*W, y:p.y*H }));
+  const poly = document.createElementNS('http://www.w3.org/2000/svg','polygon');
+  poly.setAttribute('points',`${tl.x},${tl.y} ${tr.x},${tr.y} ${br.x},${br.y} ${bl.x},${bl.y}`);
+  poly.setAttribute('fill','none');
+  poly.setAttribute('stroke','rgba(0,245,255,0.7)');
+  poly.setAttribute('stroke-width','2');
+  poly.setAttribute('filter','url(#glow)');
+  const defs = document.createElementNS('http://www.w3.org/2000/svg','defs');
+  defs.innerHTML = `<filter id="glow"><feGaussianBlur stdDeviation="3" result="blur"/>
+    <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
+  svgOverlay.appendChild(defs);
+  svgOverlay.appendChild(poly);
+  // corner dots
+  for (const p of [tl,tr,bl,br]) {
+    const c = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    c.setAttribute('cx',p.x); c.setAttribute('cy',p.y); c.setAttribute('r','5');
+    c.setAttribute('fill','#00f5ff'); c.setAttribute('opacity','0.9');
+    svgOverlay.appendChild(c);
+  }
+}
+
+// ─── Pinch detection ─────────────────────────────────────────────
+function isPinching(hand) {
+  const dx = hand[8].x - hand[4].x;
+  const dy = hand[8].y - hand[4].y;
+  return Math.sqrt(dx*dx + dy*dy) < 0.20;
+}
+
+// ─── Main detection loop ──────────────────────────────────────────
+function detectLoop() {
+  rafId = requestAnimationFrame(detectLoop);
+
+  // FPS counter
+  fpsFrames++;
+  const now = performance.now();
+  if (now - fpsLast >= 800) {
+    fpsBadge.textContent = `${Math.round(fpsFrames / (now-fpsLast)*1000)} fps`;
+    fpsFrames = 0; fpsLast = now;
+  }
+
+  if (!handLandmarker || !videoTexture) {
+    renderer.render(scene, camera);
+    return;
+  }
+
+  if (video.readyState < 2 || video.videoWidth === 0) {
+    renderer.render(scene, camera);
+    return;
+  }
+
+  // Detect hands
+  let landmarks = null;
+  if (video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    try {
+      const res = handLandmarker.detectForVideo(video, performance.now());
+      landmarks = res.landmarks;
+    } catch(e) {}
+  }
+
+  drawLandmarks(landmarks);
+
+  if (landmarks && landmarks.length === 2) {
+    const [h1, h2] = landmarks;
+    const p1 = isPinching(h1), p2 = isPinching(h2);
+
+    if (p1 && p2) {
+      effectMode = 'xray';
+      // X-ray: horizontal strip between pinch centres
+      const c1 = { x:(h1[8].x+h1[4].x)/2, y:(h1[8].y+h1[4].y)/2 };
+      const c2 = { x:(h2[8].x+h2[4].x)/2, y:(h2[8].y+h2[4].y)/2 };
+      const left  = c1.x < c2.x ? c1 : c2;
+      const right = c1.x < c2.x ? c2 : c1;
+      const strip = 0.075;
+      corners = [
+        { x:left.x,  y:left.y -strip },
+        { x:right.x, y:right.y-strip },
+        { x:left.x,  y:left.y +strip },
+        { x:right.x, y:right.y+strip },
+      ];
+    } else {
+      effectMode = 'particle';
+      // Particle window from index + thumb spread
+      const tl = { x:h1[8].x, y:Math.min(h1[8].y,h1[4].y) };
+      const tr = { x:h2[8].x, y:Math.min(h2[8].y,h2[4].y) };
+      const bl = { x:h1[4].x, y:Math.max(h1[8].y,h1[4].y) };
+      const br = { x:h2[4].x, y:Math.max(h2[8].y,h2[4].y) };
+      corners = [tl, tr, bl, br];
+    }
+  } else {
+    corners = [];
+  }
+
+  // Update mode badge
+  if (effectMode === 'xray') {
+    modeBadge.className = 'xray';
+    modeBadge.textContent = '🦴 X-Ray Mode';
+  } else {
+    modeBadge.className = 'particle';
+    modeBadge.textContent = '🌀 Particle Mode';
+  }
+
+  // Render shader
+  const t = clock.getElapsedTime();
+  uniforms.time.value = t;
+  uniforms.uMode.value += (effectMode==='xray' ? 1 : 0) * 0.08 - uniforms.uMode.value * 0.08;
+
+  videoTexture.needsUpdate = true;
+  uniforms.tDiffuse.value = videoTexture;
+  uniforms.resolution.value.set(video.videoWidth || 1280, video.videoHeight || 720);
+
+  if (corners.length === 4) {
+    deformToQuad(corners);
+    drawQuad(corners);
+  } else {
+    resetGeometry();
+    svgOverlay.innerHTML = '';
+  }
+
+  renderer.render(scene, camera);
+}
+
+// ─── Init MediaPipe ───────────────────────────────────────────────
+async function init() {
+  try {
+    const { FilesetResolver, HandLandmarker } =
+      await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/vision_bundle.js');
+
+    const vision = await FilesetResolver.forVisionTasks(
+      'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm'
+    );
+
+    handLandmarker = await HandLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+        delegate: 'GPU',
+      },
+      runningMode: 'VIDEO',
+      numHands: 2,
+    });
+
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width:1280, height:720, facingMode:'user' }
+    });
+    video.srcObject = stream;
+    await video.play();
+
+    videoTexture = new THREE.VideoTexture(video);
+    videoTexture.minFilter = THREE.LinearFilter;
+
+    loadingEl.style.display = 'none';
+    detectLoop();
+
+  } catch(err) {
+    console.error('Init error:', err);
+    loadingEl.querySelector('p').textContent  = '😬 Oops! Something went wrong.';
+    loadingEl.querySelector('small').textContent = err.message + '\nTry HTTPS & allow camera!';
+    loadingEl.querySelector('.loading-spinner').style.display = 'none';
+  }
+}
+
+init();
+</script>
+</body>
+</html>
